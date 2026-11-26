@@ -1,0 +1,19 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile
+        shell: cmd
+        working-directory: mta_ext (1)/mta_ext
+        run: build.bat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mta_ext
+          path: mta_ext (1)/mta_ext/mta_ext.exe
