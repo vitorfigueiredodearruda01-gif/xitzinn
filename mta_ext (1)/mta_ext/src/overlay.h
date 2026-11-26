@@ -55,8 +55,10 @@ public:
         g->SetTextRenderingHint(TextRenderingHintAntiAlias);
     }
 
-    void present(int x, int y) {
-        if (!bmp) return;
+    DWORD lastErr = 0;
+
+    bool present(int x, int y) {
+        if (!bmp) return false;
         POINT dst{ x, y };
         SIZE sz{ w, h };
         POINT src{ 0, 0 };
@@ -65,8 +67,10 @@ public:
         bf.SourceConstantAlpha = 255;
         bf.AlphaFormat = AC_SRC_ALPHA;
         HDC scr = GetDC(nullptr);
-        UpdateLayeredWindow(hwnd, scr, &dst, &sz, mem, &src, 0, &bf, ULW_ALPHA);
+        BOOL ok = UpdateLayeredWindow(hwnd, scr, &dst, &sz, mem, &src, 0, &bf, ULW_ALPHA);
+        lastErr = ok ? 0 : GetLastError();
         ReleaseDC(nullptr, scr);
+        return ok != FALSE;
     }
 
     void show(bool v) {

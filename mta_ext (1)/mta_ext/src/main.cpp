@@ -23,9 +23,17 @@ static void runApp(HINSTANCE hi) {
     ov.create(hi);
     menu.create(hi, &cfg, &st);
 
-    ULONGLONG lastAttach = 0;
+    ULONGLONG lastAttach = 0, lastTop = 0, lastLog = 0;
     bool prevMenu = false, prevExit = false;
     bool running = true;
+    static bool kprev[256] = {};
+    auto edge = [&](int vk) {
+        const bool d = keyDown(vk);
+        const bool e = d && !kprev[vk];
+        kprev[vk] = d;
+        return e;
+    };
+    FILE* lg = _wfopen((cfg.path + L".log").c_str(), L"w");
 
     while (running && !st.quit) {
         MSG msg;
@@ -41,6 +49,16 @@ static void runApp(HINSTANCE hi) {
         if (km && !prevMenu && !menu.binding()) menu.toggle();
         if (ke && !prevExit && !menu.binding()) running = false;
         prevMenu = km; prevExit = ke;
+
+        // in-game hotkeys (numpad) - no mouse needed
+        if (edge(VK_NUMPAD1)) cfg.esp = !cfg.esp;
+        if (edge(VK_NUMPAD2)) cfg.aim = !cfg.aim;
+        if (edge(VK_NUMPAD4)) cfg.aimFov = clampf(cfg.aimFov - 10.f, 10.f, 800.f);
+        if (edge(VK_NUMPAD6)) cfg.aimFov = clampf(cfg.aimFov + 10.f, 10.f, 800.f);
+        if (edge(VK_NUMPAD7)) cfg.espMaxDist = clampf(cfg.espMaxDist - 25.f, 20.f, 1000.f);
+        if (edge(VK_NUMPAD9)) cfg.espMaxDist = clampf(cfg.espMaxDist + 25.f, 20.f, 1000.f);
+        if (edge(VK_NUMPAD5)) cfg.aimMaxDist = clampf(cfg.aimMaxDist - 10.f, 10.f, 500.f);
+        if (edge(VK_NUMPAD8)) cfg.aimMaxDist = clampf(cfg.aimMaxDist + 10.f, 10.f, 500.f);
 
         if (st.resetCal) { aim.reset(); st.resetCal = false; }
 
@@ -94,12 +112,39 @@ static void runApp(HINSTANCE hi) {
         // ---- draw ----
         ov.ensure(cw, ch);
         ov.g->Clear(Color(0, 0, 0, 0));
+        {   // test marker: if this magenta tag is not visible on the game, the overlay window is not on screen
+            SolidBrush mb(Color(230, 255, 0, 255));
+            ov.g->FillRectangle(&mb, 8.f, 8.f, 120.f, 22.f);
+            drawLabel(*ov.g, *ov.font, L"OVERLAY OK", 68.f, 11.f, Color(255, 0, 0, 0), true);
+        }
         if (ok) renderESP(ov, cfg, fr, ai);
-        ov.present(rc.left, rc.top);
+        const bool pres = ov.present(rc.left, rc.top);
         ov.show(true);
+
+        // keep the overlay and panel above the game window
+        if (now - lastTop > 250) {
+            lastTop = now;
+            SetWindowPos(ov.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            if (menu.visible) SetWindowPos(menu.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+
+        // diagnostics -> mta_ext.ini.log (once per second)
+        if (lg && now - lastLog > 1000) {
+            lastLog = now;
+            float sx = -1, sy = -1;
+            bool pj = false;
+            if (ok && !fr.peds.empty()) pj = w2s(fr, fr.peds[0].pos, sx, sy);
+            fwprintf(lg, L"present=%d err=%lu ovVisible=%d rc=%ld,%ld %dx%d game=%dx%d scale=%.3f inGame=%d peds=%d w2s=%d sx=%.1f sy=%.1f local=%.1f,%.1f,%.1f vm=%.3f,%.3f,%.3f,%.3f\n",
+                     pres ? 1 : 0, ov.lastErr, IsWindowVisible(ov.hwnd) ? 1 : 0, rc.left, rc.top, cw, ch,
+                     fr.sw, fr.sh, (double)fr.scale, ok ? 1 : 0, (int)fr.peds.size(), pj ? 1 : 0,
+                     (double)sx, (double)sy, (double)fr.localPos.x, (double)fr.localPos.y, (double)fr.localPos.z,
+                     (double)fr.vm[0], (double)fr.vm[1], (double)fr.vm[2], (double)fr.vm[3]);
+            fflush(lg);
+        }
 
         Sleep(1);
     }
+    if (lg) fclose(lg);
     cfg.save();
 }
 
